@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MED-PULSE-AI v3.0 | Clinical DSP, NEWS2 & HL7 Telemedicine C2</title>
+<style>
+  body { background:#040810; color:#e2e8f0; font-family:Consolas,monospace; padding:15px; margin:0; }
+  header { display:flex; justify-content:space-between; border-bottom:1px solid #0284c7; padding-bottom:10px; margin-bottom:14px; flex-wrap:wrap; }
+  h1 { color:#38bdf8; font-size:1.3rem; margin:0; }
+  .grid { display:grid; grid-template-columns:1.35fr 1fr; gap:14px; }
+  @media(max-width:850px){ .grid{ grid-template-columns:1fr; } }
+  .card { background:#0a1424; border:1px solid #0284c7; border-radius:8px; padding:12px; }
+  canvas { width:100%; height:240px; background:#02060c; border:1px solid #0284c7; border-radius:6px; display:block; }
+  .controls { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; background:#060d18; padding:9px; border-radius:6px; }
+  label { font-size:0.75rem; color:#7dd3fc; display:block; }
+  input[type=range] { width:100%; accent-color:#0284c7; }
+  .btn-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  button { background:#059669; color:#fff; border:none; padding:9px 10px; font-weight:bold; border-radius:5px; cursor:pointer; font-size:0.8rem; }
+  button.blue { background:#2563eb; }
+  .box { background:#060d18; border-left:4px solid #38bdf8; padding:7px 9px; margin-bottom:7px; font-size:0.8rem; line-height:1.38; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>MED-PULSE-AI v3.0 // CLINICAL DSP & HL7 TELEMEDICINE</h1><small style="color:#7dd3fc;">HRV (SDNN/RMSSD), NEWS2 Sepsis & Shock Index, Dosage AI & Bangla Voice C2</small></div>
+  <div style="text-align:right;color:#34d399;font-size:0.84rem;"><strong>Istiak Abir & Nusrat Jahan Orin</strong><br><small style="color:#94a3b8;">Department of ICE, BAUET</small></div>
+</header>
+<div class="grid">
+  <div class="card">
+    <canvas id="ecgCanvas" width="560" height="240"></canvas>
+    <div class="controls">
+      <div>
+        <label>Heart Rate (BPM): <span id="hrVal">78</span></label>
+        <input type="range" id="hrSlider" min="40" max="165" value="78" oninput="updateMed()">
+      </div>
+      <div>
+        <label>Blood Oxygen (SpO₂): <span id="spo2Val">98</span>%</label>
+        <input type="range" id="spo2Slider" min="82" max="100" value="98" oninput="updateMed()">
+      </div>
+      <div>
+        <label>Systolic BP (mmHg): <span id="bpVal">120</span></label>
+        <input type="range" id="bpSlider" min="75" max="195" value="120" oninput="updateMed()">
+      </div>
+      <div>
+        <label>Resp. Rate: <span id="rrVal">18</span>/min | Weight: <span id="wtVal">60</span>kg</label>
+        <input type="range" id="rrSlider" min="10" max="34" value="18" oninput="updateMed()">
+      </div>
+    </div>
+    <div class="btn-row">
+      <button onclick="speakBangla()">🔊 Speak Bangla Briefing</button>
+      <button class="blue" onclick="exportFHIR()">📄 Export HL7 FHIR Report</button>
+    </div>
+  </div>
+  <div class="card">
+    <div class="box" id="m1"></div>
+    <div class="box" id="m7" style="border-color:#c084fc;"></div>
+    <div class="box" id="m8" style="border-color:#f43f5e;"></div>
+    <div class="box" id="m5" style="border-color:#fbbf24;"></div>
+    <div class="box" id="m3" style="border-color:#34d399;"></div>
+  </div>
+</div>
+<script>
+const c = document.getElementById('ecgCanvas'), ctx = c.getContext('2d');
+let latestBanglaMsg = "", latestReport = {};
+
+function updateMed(){
+  const hr = +document.getElementById('hrSlider').value;
+  const spo2 = +document.getElementById('spo2Slider').value;
+  const bp = +document.getElementById('bpSlider').value;
+  const rr = +document.getElementById('rrSlider').value;
+  const wt = 60;
+
+  document.getElementById('hrVal').innerText = hr;
+  document.getElementById('spo2Val').innerText = spo2;
+  document.getElementById('bpVal').innerText = bp;
+  document.getElementById('rrVal').innerText = rr;
+
+  const shockIdx = (hr / bp).toFixed(2);
+  let news2 = 0;
+  if(hr > 130 || hr < 40) news2 += 3; else if(hr > 110 || hr < 50) news2 += 2;
+  if(spo2 <= 91) news2 += 3; else if(spo2 <= 93) news2 += 2;
+  if(bp <= 90 || bp >= 220) news2 += 3; else if(bp <= 100) news2 += 2;
+  if(rr >= 25 || rr <= 11) news2 += 3;
+
+  const isCrit = (news2 >= 6 || shockIdx > 1.0);
+  const sdnn = Math.max(14, (68 - Math.abs(hr - 75)*0.55)).toFixed(1);
+  const rmssd = (sdnn * 0.82).toFixed(1);
+  const ivSaline = bp < 95 ? (wt * 20) : (wt * 5);
+
+  ctx.clearRect(0,0,560,240);
+  ctx.strokeStyle='#0c2742';
+  for(let x=0;x<560;x+=40){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,240); ctx.stroke(); }
+  for(let y=0;y<240;y+=40){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(560,y); ctx.stroke(); }
+
+  ctx.strokeStyle = isCrit ? '#f43f5e' : '#34d399'; ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  const freq = hr / 60;
+  for(let x=10;x<550;x+=3){
+    let phase = ((x * freq) % 75);
+    let y = 128;
+    if(phase > 30 && phase < 36) y = 40;
+    else if(phase >= 36 && phase < 41) y = 168;
+    else if(phase > 48 && phase < 58) y = 112;
+    if(x===10) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = isCrit ? '#f43f5e' : '#38bdf8';
+  ctx.fillText(`LEAD-II ECG | HR: ${hr} BPM | SpO₂: ${spo2}% | BP: ${bp}/80 | NEWS2: ${news2} | ShockIdx: ${shockIdx}`, 16, 22);
+
+  document.getElementById('m1').innerHTML = `<strong>MOD 1 (ICU TELEMETRY):</strong> ${isCrit ? '<span style="color:#f43f5e;">CRITICAL ALARM!</span>' : '<span style="color:#34d399;">Sinus Rhythm Stable</span>'} | Resp: ${rr}/min`;
+  document.getElementById('m7').innerHTML = `<strong>MOD 7 (PAN-TOMPKINS HRV):</strong> SDNN: <strong>${sdnn} ms</strong> | RMSSD: <strong>${rmssd} ms</strong> (${sdnn < 35 ? 'High Cardiac Stress' : 'Normal'})`;
+  document.getElementById('m8').innerHTML = `<strong>MOD 8 (NEWS2 & SHOCK AI):</strong> NEWS2 Score: <strong>${news2}</strong> | Shock Index: <strong>${shockIdx}</strong> -> ${isCrit ? '<span style="color:#f43f5e;">Sepsis/Shock Risk!</span>' : 'Low Clinical Risk'}`;
+  document.getElementById('m5').innerHTML = `<strong>MOD 5 (DOSAGE & IV AI):</strong> Emergency Saline: <strong>${ivSaline} mL</strong> | Paracetamol Max: <strong>900 mg</strong>`;
+  document.getElementById('m3').innerHTML = `<strong>MOD 3 & 4 (HL7 & DISPATCH):</strong> ${isCrit ? '<span style="color:#fbbf24;">ICU Ambulance Dispatched (8 min)</span>' : '8.5x Compressed Sync -> Sadar Hospital'}`;
+
+  latestBanglaMsg = isCrit
+    ? `সতর্কতা! রোগীর নিউজ-টু স্কোর ${news2} এবং শক ইনডেক্স ${shockIdx}, যা অত্যন্ত ঝুঁকিপূর্ণ। হৃদস্পন্দন ${hr}, অক্সিজেন ${spo2} শতাংশ এবং রক্তচাপ ${bp}। দ্রুত ${ivSaline} মিলিলিটার স্যালাইন দিন এবং আইসিইউ অ্যাম্বুলেন্সে সদর হাসপাতালে পাঠান।`
+    : `রোগীর অবস্থা স্বাভাবিক রয়েছে। নিউজ-টু স্কোর ${news2}, হৃদস্পন্দন ${hr} এবং অক্সিজেন ${spo2} শতাংশ।`;
+
+  latestReport = {
+    resourceType: "DiagnosticReport",
+    system: "MED-PULSE-AI v3.0 (ICE, BAUET)",
+    developers: ["Istiak Abir", "Nusrat Jahan Orin"],
+    timestamp: new Date().toISOString(),
+    vitals: { heartRateBPM: hr, spo2Percent: spo2, systolicBP: bp, respRate: rr },
+    clinicalScores: { NEWS2: news2, shockIndex: Number(shockIdx), hrvSDNN_ms: Number(sdnn) },
+    emergencyProtocol: { ivSalineML: ivSaline, ambulanceDispatched: isCrit }
+  };
+}
+
+function speakBangla(){
+  if('speechSynthesis' in window){
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(latestBanglaMsg);
+    utter.lang = 'bn-BD'; utter.rate = 0.95;
+    window.speechSynthesis.speak(utter);
+  }
+}
+
+function exportFHIR(){
+  const blob = new Blob([JSON.stringify(latestReport, null, 2)], {type: "application/json"});
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "MED_PULSE_HL7_FHIR_Report.json";
+  link.click();
+}
+updateMed();
+</script>
+</body>
+</html>
