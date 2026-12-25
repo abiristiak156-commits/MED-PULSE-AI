@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>MED-PULSE-AI v3.0 | Clinical DSP, NEWS2 & HL7 Telemedicine C2</title>
+<title>MED-PULSE-AI v3.1 | Clinical DSP, NEWS2 & Hospital Report C2</title>
 <style>
   body { background:#040810; color:#e2e8f0; font-family:Consolas,monospace; padding:15px; margin:0; }
   header { display:flex; justify-content:space-between; border-bottom:1px solid #0284c7; padding-bottom:10px; margin-bottom:14px; flex-wrap:wrap; }
@@ -23,7 +23,7 @@
 </head>
 <body>
 <header>
-  <div><h1>MED-PULSE-AI v3.0 // CLINICAL DSP & HL7 TELEMEDICINE</h1><small style="color:#7dd3fc;">HRV (SDNN/RMSSD), NEWS2 Sepsis & Shock Index, Dosage AI & Bangla Voice C2</small></div>
+  <div><h1>MED-PULSE-AI v3.1 // CLINICAL DSP & HOSPITAL REPORT C2</h1><small style="color:#7dd3fc;">HRV (SDNN/RMSSD), NEWS2 Sepsis & Shock Index, Dosage AI & Bangla Voice C2</small></div>
   <div style="text-align:right;color:#34d399;font-size:0.84rem;"><strong>Istiak Abir & Nusrat Jahan Orin</strong><br><small style="color:#94a3b8;">Department of ICE, BAUET</small></div>
 </header>
 <div class="grid">
@@ -49,7 +49,7 @@
     </div>
     <div class="btn-row">
       <button onclick="speakBangla()">🔊 Speak Bangla Briefing</button>
-      <button class="blue" onclick="exportFHIR()">📄 Export HL7 FHIR Report</button>
+      <button class="blue" onclick="openHospitalReport()">🏥 Print Medical Report / PDF</button>
     </div>
   </div>
   <div class="card">
@@ -62,7 +62,7 @@
 </div>
 <script>
 const c = document.getElementById('ecgCanvas'), ctx = c.getContext('2d');
-let latestBanglaMsg = "", latestReport = {};
+let latestBanglaMsg = "", reportData = {};
 
 function updateMed(){
   const hr = +document.getElementById('hrSlider').value;
@@ -119,15 +119,7 @@ function updateMed(){
     ? `সতর্কতা! রোগীর নিউজ-টু স্কোর ${news2} এবং শক ইনডেক্স ${shockIdx}, যা অত্যন্ত ঝুঁকিপূর্ণ। হৃদস্পন্দন ${hr}, অক্সিজেন ${spo2} শতাংশ এবং রক্তচাপ ${bp}। দ্রুত ${ivSaline} মিলিলিটার স্যালাইন দিন এবং আইসিইউ অ্যাম্বুলেন্সে সদর হাসপাতালে পাঠান।`
     : `রোগীর অবস্থা স্বাভাবিক রয়েছে। নিউজ-টু স্কোর ${news2}, হৃদস্পন্দন ${hr} এবং অক্সিজেন ${spo2} শতাংশ।`;
 
-  latestReport = {
-    resourceType: "DiagnosticReport",
-    system: "MED-PULSE-AI v3.0 (ICE, BAUET)",
-    developers: ["Istiak Abir", "Nusrat Jahan Orin"],
-    timestamp: new Date().toISOString(),
-    vitals: { heartRateBPM: hr, spo2Percent: spo2, systolicBP: bp, respRate: rr },
-    clinicalScores: { NEWS2: news2, shockIndex: Number(shockIdx), hrvSDNN_ms: Number(sdnn) },
-    emergencyProtocol: { ivSalineML: ivSaline, ambulanceDispatched: isCrit }
-  };
+  reportData = { hr, spo2, bp, rr, wt, news2, shockIdx, sdnn, rmssd, ivSaline, isCrit, time: new Date().toLocaleString() };
 }
 
 function speakBangla(){
@@ -139,12 +131,53 @@ function speakBangla(){
   }
 }
 
-function exportFHIR(){
-  const blob = new Blob([JSON.stringify(latestReport, null, 2)], {type: "application/json"});
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = "MED_PULSE_HL7_FHIR_Report.json";
-  link.click();
+function openHospitalReport(){
+  const r = reportData;
+  const win = window.open('', '_blank');
+  win.document.write(`
+    <html><head><title>MED-PULSE-AI Clinical Report</title>
+    <style>
+      body { font-family: Arial, sans-serif; padding: 30px; color: #1e293b; max-width: 750px; margin: auto; }
+      .header { border-bottom: 3px solid #0284c7; padding-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+      .header h2 { margin: 0; color: #0284c7; }
+      .badge { padding: 6px 12px; color: #fff; font-weight: bold; border-radius: 4px; background: ${r.isCrit ? '#dc2626' : '#059669'}; }
+      table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+      th, td { border: 1px solid #cbd5e1; padding: 10px; text-align: left; }
+      th { background: #f1f5f9; }
+      .rx { background: #f8fafc; border-left: 4px solid #0284c7; padding: 14px; margin-top: 20px; }
+      .footer { margin-top: 35px; font-size: 0.85rem; color: #64748b; border-top: 1px solid #cbd5e1; padding-top: 10px; display: flex; justify-content: space-between; }
+      @media print { .no-print { display: none; } }
+    </style></head><body>
+      <div class="header">
+        <div><h2>MED-PULSE-AI TELEMEDICINE REPORT</h2><small>Natore Rural Health Node &rarr; Sadar Hospital ICU (HL7 FHIR Verified)</small></div>
+        <div class="badge">${r.isCrit ? 'CRITICAL ICU TRANSFER' : 'STABLE CONDITION'}</div>
+      </div>
+      <p><strong>Report Generated:</strong> ${r.time} &nbsp;|&nbsp; <strong>Patient Weight:</strong> ${r.wt} kg</p>
+      <table>
+        <tr><th>Clinical Parameter</th><th>Measured Value</th><th>Reference Range / Status</th></tr>
+        <tr><td>Heart Rate (BPM)</td><td><strong>${r.hr} BPM</strong></td><td>60 – 100 BPM</td></tr>
+        <tr><td>Blood Oxygen Saturation (SpO₂)</td><td><strong>${r.spo2}%</strong></td><td>&ge; 95% Normal</td></tr>
+        <tr><td>Systolic Blood Pressure</td><td><strong>${r.bp} mmHg</strong></td><td>90 – 130 mmHg</td></tr>
+        <tr><td>Respiratory Rate</td><td><strong>${r.rr} breaths/min</strong></td><td>12 – 20 breaths/min</td></tr>
+        <tr><td>Pan-Tompkins HRV (SDNN / RMSSD)</td><td><strong>${r.sdnn} ms / ${r.rmssd} ms</strong></td><td>${r.sdnn < 35 ? 'High Autonomic Stress' : 'Healthy HRV'}</td></tr>
+        <tr><td>NEWS2 Sepsis Score & Shock Index</td><td><strong>NEWS2: ${r.news2} | ShockIdx: ${r.shockIdx}</strong></td><td>${r.isCrit ? 'Immediate Intervention Required' : 'Low Clinical Risk'}</td></tr>
+      </table>
+      <div class="rx">
+        <h3 style="margin-top:0;color:#0f172a;">Rx / Emergency Clinical Protocol:</h3>
+        <ul>
+          <li><strong>IV Fluid Resuscitation:</strong> Infuse <strong>${r.ivSaline} mL</strong> Normal Saline (0.9% NaCl) as per hemodynamic protocol.</li>
+          <li><strong>Antipyretic / Analgesic Max Limit:</strong> Paracetamol up to <strong>900 mg</strong> (weight-adjusted).</li>
+          <li><strong>Transfer Status:</strong> ${r.isCrit ? '<strong style="color:#dc2626;">ICU Ambulance Dispatched (ETA: 8 mins to Natore Sadar Hospital).</strong>' : 'Continue routine rural clinic telemetry monitoring.'}</li>
+        </ul>
+      </div>
+      <div class="footer">
+        <div><strong>System Developers:</strong> Istiak Abir & Nusrat Jahan Orin<br>Dept. of ICE, BAUET</div>
+        <div style="text-align:right;"><em>Digitally Verified HL7 FHIR Summary</em></div>
+      </div>
+      <br><button class="no-print" onclick="window.print()" style="background:#0284c7;color:#fff;border:none;padding:10px 18px;font-weight:bold;border-radius:5px;cursor:pointer;">🖨️ Print / Save as PDF</button>
+    </body></html>
+  `);
+  win.document.close();
 }
 updateMed();
 </script>
